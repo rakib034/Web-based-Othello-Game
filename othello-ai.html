@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Othello AI</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+  :root {
+    --bg:       #0a0a0a;
+    --surface:  #141414;
+    --surface2: #1c1c1c;
+    --border:   #2a2a2a;
+    --accent:   #c8f542;
+    --orange:   #f5a623;
+    --text:     #efefef;
+    --muted:    #666;
+    --board:    #1a4a28;
+    --board-line: #1f5c30;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    max-width: 440px;
+    margin: 0 auto;
+  }
+
+  /* ── Header ── */
+  #header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #header h1 {
+    font-size: 11px;
+    letter-spacing: 4px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  #scoreboard {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .score-pill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 4px 10px 4px 6px;
+  }
+  .piece-icon {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .piece-icon.black { background: radial-gradient(circle at 35% 35%, #555, #111); border: 1px solid #444; }
+  .piece-icon.white { background: radial-gradient(circle at 35% 35%, #fff, #bbb); border: 1px solid #999; }
+  .score-num { font-size: 14px; font-weight: bold; min-width: 18px; text-align: center; }
+  .score-sep { color: var(--muted); font-size: 12px; }
+
+  /* ── Status ── */
+  #status-bar {
+    padding: 9px 16px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  #dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--accent);
+  }
+  #dot.thinking { animation: blink 0.6s infinite alternate; }
+  #dot.ai       { background: var(--orange); }
+  #dot.over     { background: #f54242; }
+  @keyframes blink { to { opacity: 0.2; } }
+  #status-msg { font-size: 11px; letter-spacing: 0.5px; }
+
+  /* ── Board area ── */
+  #board-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    overflow: hidden;
+  }
+
+  #board-outer { display: flex; flex-direction: column; }
+
+  #col-labels { display: flex; padding-left: 20px; margin-bottom: 2px; }
+  .lbl {
+    font-size: 9px; color: var(--muted);
+    text-align: center; letter-spacing: 0;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  #board-inner { display: flex; }
+  #row-labels  { display: flex; flex-direction: column; margin-right: 2px; }
+
+  #board {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    background: var(--board-line);
+    border: 2px solid var(--board-line);
+    border-radius: 4px;
+    gap: 1px;
+    overflow: hidden;
+  }
+
+  .cell {
+    background: var(--board);
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+    cursor: pointer;
+    transition: background 0.1s;
+    -webkit-user-select: none; user-select: none;
+  }
+  .cell:active { background: #1f5a30; }
+
+  .cell.hint::after {
+    content: '';
+    position: absolute;
+    width: 30%; height: 30%;
+    border-radius: 50%;
+    background: rgba(200,245,66,0.38);
+    border: 1.5px solid rgba(200,245,66,0.75);
+    pointer-events: none;
+  }
+
+  .cell.ai-cell { animation: aiGlow 0.75s infinite alternate; }
+  @keyframes aiGlow {
+    from { background: #1a4a28; }
+    to   { background: #28601a; }
+  }
+
+  .piece {
+    border-radius: 50%;
+    position: absolute;
+    pointer-events: none;
+  }
+  .piece.black {
+    background: radial-gradient(circle at 32% 32%, #555, #0f0f0f);
+    border: 1px solid #444;
+    box-shadow: 1px 2px 5px rgba(0,0,0,0.7);
+  }
+  .piece.white {
+    background: radial-gradient(circle at 32% 32%, #fff, #ccc);
+    border: 1px solid #aaa;
+    box-shadow: 1px 2px 5px rgba(0,0,0,0.4);
+  }
+  .piece.pop    { animation: pop  0.18s ease-out; }
+  .piece.flip   { animation: flip 0.25s ease-in-out; }
+  @keyframes pop  { 0%{transform:scale(0.3)} 70%{transform:scale(1.1)} 100%{transform:scale(1)} }
+  @keyframes flip { 0%{transform:scaleX(1)} 45%{transform:scaleX(0)} 100%{transform:scale(1)} }
+
+  .ai-badge {
+    position: absolute; top: 2px; right: 2px;
+    background: var(--orange); color: #000;
+    font-size: 7px; font-weight: bold;
+    padding: 1px 3px; border-radius: 2px;
+    z-index: 3; pointer-events: none;
+  }
+
+  /* ── Bottom ── */
+  #diff-row {
+    display: flex; align-items: center; justify-content: center;
+    gap: 6px; padding: 0 14px 8px; flex-shrink: 0;
+  }
+  .diff-label { font-size: 9px; color: var(--muted); letter-spacing: 1px; }
+  .diff-btn {
+    font-size: 9px; padding: 4px 10px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface2); color: var(--muted);
+    cursor: pointer; font-family: 'Courier New', monospace;
+    transition: all 0.1s;
+  }
+  .diff-btn.active { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+
+  #bottom {
+    padding: 10px 14px 16px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex; gap: 8px; flex-shrink: 0;
+  }
+  .btn {
+    flex: 1; padding: 11px 4px;
+    border: 1px solid var(--border); border-radius: 4px;
+    background: var(--surface2); color: var(--text);
+    font-family: 'Courier New', monospace; font-size: 10px;
+    letter-spacing: 1.5px; cursor: pointer; text-transform: uppercase;
+    transition: background 0.1s;
+  }
+  .btn:active { background: #282828; }
+  .btn.accent { background: var(--accent); color: #000; border-color: var(--accent); font-weight: bold; }
+  .btn.accent:active { background: #b0da35; }
+  .btn:disabled { opacity: 0.28; cursor: not-allowed; }
+
+  /* ── Game Over ── */
+  #overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.92); z-index: 50;
+    flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px;
+    text-align: center; padding: 32px;
+  }
+  #overlay.show { display: flex; }
+  #ov-result { font-size: 30px; letter-spacing: 5px; color: var(--accent); }
+  #ov-detail { font-size: 11px; color: var(--muted); letter-spacing: 2px; }
+  #ov-score  { font-size: 20px; }
+  #ov-btn {
+    margin-top: 10px; padding: 14px 40px;
+    background: var(--accent); color: #000;
+    border: none; font-size: 11px; font-weight: bold;
+    letter-spacing: 3px; border-radius: 4px; cursor: pointer;
+    font-family: 'Courier New', monospace; text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="header">
+    <h1>Othello AI</h1>
+    <div id="scoreboard">
+      <div class="score-pill">
+        <div class="piece-icon black"></div>
+        <div class="score-num" id="sc-black">2</div>
+      </div>
+      <div class="score-sep">—</div>
+      <div class="score-pill">
+        <div class="piece-icon white"></div>
+        <div class="score-num" id="sc-white">2</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="status-bar">
+    <div id="dot"></div>
+    <div id="status-msg">Your turn — you are black</div>
+  </div>
+
+  <div id="board-wrap">
+    <div id="board-outer">
+      <div id="col-labels"></div>
+      <div id="board-inner">
+        <div id="row-labels"></div>
+        <div id="board"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="diff-row">
+    <span class="diff-label">LEVEL:</span>
+    <button class="diff-btn" onclick="setDiff(2,this)">Easy</button>
+    <button class="diff-btn active" onclick="setDiff(5,this)">Medium</button>
+    <button class="diff-btn" onclick="setDiff(8,this)">Hard</button>
+  </div>
+
+  <div id="bottom">
+    <button class="btn" id="btn-hints" onclick="toggleHints()">Hints On</button>
+    <button class="btn" id="btn-undo" onclick="undo()" disabled>Undo</button>
+    <button class="btn accent" onclick="newGame()">New Game</button>
+  </div>
+
+</div>
+
+<div id="overlay">
+  <div id="ov-result"></div>
+  <div id="ov-detail"></div>
+  <div id="ov-score"></div>
+  <button id="ov-btn" onclick="newGame()">Play Again</button>
+</div>
+
+<script>
+// ═══════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════
+const EMPTY=0,BLACK=1,WHITE=2,SIZE=8;
+const DIRS=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const WEIGHTS=[
+  [120,-20,20, 5, 5,20,-20,120],
+  [-20,-40,-5,-5,-5,-5,-40,-20],
+  [ 20, -5,15, 3, 3,15, -5, 20],
+  [  5, -5, 3, 3, 3, 3, -5,  5],
+  [  5, -5, 3, 3, 3, 3, -5,  5],
+  [ 20, -5,15, 3, 3,15, -5, 20],
+  [-20,-40,-5,-5,-5,-5,-40,-20],
+  [120,-20,20, 5, 5,20,-20,120]
+];
+
+// ═══════════════════════════════════
+//  STATE
+// ═══════════════════════════════════
+let board=[], phase='player', showHints=true, depth=5;
+let history=[], lastAI=null, cells=[];
+
+// ═══════════════════════════════════
+//  RULES
+// ═══════════════════════════════════
+function initBoard(){
+  const b=Array.from({length:SIZE},()=>new Array(SIZE).fill(EMPTY));
+  b[3][3]=WHITE;b[3][4]=BLACK;b[4][3]=BLACK;b[4][4]=WHITE;
+  return b;
+}
+function clone(b){return b.map(r=>[...r]);}
+function flips(b,r,c,p){
+  if(b[r][c]!==EMPTY)return[];
+  const opp=p===BLACK?WHITE:BLACK,out=[];
+  for(const[dr,dc]of DIRS){
+    const line=[];let nr=r+dr,nc=c+dc;
+    while(nr>=0&&nr<SIZE&&nc>=0&&nc<SIZE&&b[nr][nc]===opp){line.push([nr,nc]);nr+=dr;nc+=dc;}
+    if(line.length&&nr>=0&&nr<SIZE&&nc>=0&&nc<SIZE&&b[nr][nc]===p)out.push(...line);
+  }
+  return out;
+}
+function legal(b,r,c,p){return flips(b,r,c,p).length>0;}
+function moves(b,p){
+  const m=[];
+  for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++)if(legal(b,r,c,p))m.push([r,c]);
+  return m;
+}
+function place(b,r,c,p){
+  const nb=clone(b);nb[r][c]=p;
+  for(const[fr,fc]of flips(b,r,c,p))nb[fr][fc]=p;
+  return nb;
+}
+function count(b,p){return b.flat().filter(x=>x===p).length;}
+function total(b){return count(b,BLACK)+count(b,WHITE);}
+
+// ═══════════════════════════════════
+//  AI
+// ═══════════════════════════════════
+function evaluate(b,ai){
+  const opp=ai===BLACK?WHITE:BLACK;
+  if(total(b)>52)return(count(b,ai)-count(b,opp))*200;
+  let pos=0,corner=0;
+  for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+    if(b[r][c]===ai)pos+=WEIGHTS[r][c];
+    if(b[r][c]===opp)pos-=WEIGHTS[r][c];
+  }
+  for(const[r,c]of[[0,0],[0,7],[7,0],[7,7]]){
+    if(b[r][c]===ai)corner+=25;
+    if(b[r][c]===opp)corner-=25;
+  }
+  const am=moves(b,ai).length,om=moves(b,opp).length;
+  const mob=(am+om===0)?0:100*(am-om)/(am+om);
+  return pos+mob*5+corner;
+}
+function minimax(b,d,alpha,beta,maxing,ai){
+  if(d===0)return evaluate(b,ai);
+  const p=maxing?ai:(ai===BLACK?WHITE:BLACK);
+  const mvs=moves(b,p);
+  if(!mvs.length){
+    const other=p===BLACK?WHITE:BLACK;
+    if(!moves(b,other).length)return evaluate(b,ai);
+    return minimax(b,d-1,alpha,beta,!maxing,ai);
+  }
+  if(maxing){
+    let best=-Infinity;
+    for(const[r,c]of mvs){
+      best=Math.max(best,minimax(place(b,r,c,p),d-1,alpha,beta,false,ai));
+      alpha=Math.max(alpha,best);if(beta<=alpha)break;
+    }
+    return best;
+  }else{
+    let best=Infinity;
+    for(const[r,c]of mvs){
+      best=Math.min(best,minimax(place(b,r,c,p),d-1,alpha,beta,true,ai));
+      beta=Math.min(beta,best);if(beta<=alpha)break;
+    }
+    return best;
+  }
+}
+function bestAIMove(b,ai,d){
+  const mvs=moves(b,ai);
+  if(!mvs.length)return null;
+  if(mvs.length===1)return mvs[0];
+  let best=-Infinity,bestM=mvs[0];
+  for(const[r,c]of mvs){
+    const v=minimax(place(b,r,c,ai),d-1,-Infinity,Infinity,false,ai);
+    if(v>best){best=v;bestM=[r,c];}
+  }
+  return bestM;
+}
+
+// ═══════════════════════════════════
+//  DOM
+// ═══════════════════════════════════
+function buildDOM(){
+  // Column labels
+  const colEl=document.getElementById('col-labels');
+  colEl.innerHTML='<div class="lbl" style="width:20px;height:16px"></div>';
+  'ABCDEFGH'.split('').forEach(ch=>{
+    const d=document.createElement('div');
+    d.className='lbl';d.textContent=ch;colEl.appendChild(d);
+  });
+
+  // Row labels
+  const rowEl=document.getElementById('row-labels');
+  rowEl.innerHTML='';
+  for(let i=1;i<=8;i++){
+    const d=document.createElement('div');
+    d.className='lbl';d.textContent=i;rowEl.appendChild(d);
+  }
+
+  // Calculate cell size
+  const wrap=document.getElementById('board-wrap');
+  const avail=Math.min(wrap.clientWidth-44,wrap.clientHeight-24);
+  const px=Math.floor(avail/SIZE);
+
+  // Set label sizes
+  document.querySelectorAll('#col-labels .lbl').forEach(l=>{l.style.width=px+'px';l.style.height='16px';});
+  document.querySelectorAll('#row-labels .lbl').forEach(l=>{l.style.width='20px';l.style.height=px+'px';});
+
+  // Board
+  const boardEl=document.getElementById('board');
+  boardEl.innerHTML='';
+  boardEl.style.width=px*SIZE+'px';
+  boardEl.style.height=px*SIZE+'px';
+  boardEl.style.gridTemplateColumns=`repeat(8,${px}px)`;
+  cells=[];
+
+  for(let r=0;r<SIZE;r++){
+    cells[r]=[];
+    for(let c=0;c<SIZE;c++){
+      const el=document.createElement('div');
+      el.className='cell';
+      el.style.width=px+'px';el.style.height=px+'px';
+      el.dataset.r=r;el.dataset.c=c;
+      el.addEventListener('click',onCell);
+      boardEl.appendChild(el);
+      cells[r][c]=el;
+    }
+  }
+}
+
+function render(newPiece,flipped){
+  const legalSet=(phase==='player')
+    ?new Set(moves(board,BLACK).map(([r,c])=>`${r},${c}`))
+    :new Set();
+  const px=cells[0][0].offsetWidth;
+  const ppx=Math.round(px*0.78);
+
+  for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+    const el=cells[r][c];
+    const v=board[r][c];
+    el.className='cell';el.innerHTML='';
+
+    if(v!==EMPTY){
+      const p=document.createElement('div');
+      p.className='piece '+(v===BLACK?'black':'white');
+      p.style.width=ppx+'px';p.style.height=ppx+'px';
+      if(newPiece&&newPiece[0]===r&&newPiece[1]===c) p.classList.add('pop');
+      else if(flipped&&flipped.some(([fr,fc])=>fr===r&&fc===c)) p.classList.add('flip');
+      el.appendChild(p);
+    }
+
+    if(showHints&&legalSet.has(`${r},${c}`))el.classList.add('hint');
+
+    if(lastAI&&lastAI[0]===r&&lastAI[1]===c){
+      el.classList.add('ai-cell');
+      const badge=document.createElement('div');
+      badge.className='ai-badge';badge.textContent='AI';
+      el.appendChild(badge);
+    }
+  }
+
+  document.getElementById('sc-black').textContent=count(board,BLACK);
+  document.getElementById('sc-white').textContent=count(board,WHITE);
+}
+
+// ═══════════════════════════════════
+//  GAME FLOW
+// ═══════════════════════════════════
+function onCell(e){
+  if(phase!=='player')return;
+  const r=+e.currentTarget.dataset.r,c=+e.currentTarget.dataset.c;
+  if(!legal(board,r,c,BLACK))return;
+  const flipped=flips(board,r,c,BLACK);
+  history.push(clone(board));
+  board=place(board,r,c,BLACK);
+  lastAI=null;
+  document.getElementById('btn-undo').disabled=false;
+  render([r,c],flipped);
+  afterPlayer();
+}
+
+function afterPlayer(){
+  if(!moves(board,WHITE).length){
+    if(!moves(board,BLACK).length){endGame();return;}
+    status('AI has no moves — your turn again','player');
+    phase='player';render();return;
+  }
+  if(total(board)===64){endGame();return;}
+  runAI();
+}
+
+function runAI(){
+  phase='thinking';
+  status('AI is thinking…','thinking');
+  setTimeout(()=>{
+    const mv=bestAIMove(board,WHITE,depth);
+    if(!mv){
+      if(!moves(board,BLACK).length){endGame();return;}
+      phase='player';status('AI passes — your turn','player');render();return;
+    }
+    const[r,c]=mv;
+    const flipped=flips(board,r,c,WHITE);
+    board=place(board,r,c,WHITE);
+    lastAI=[r,c];
+    const note='ABCDEFGH'[c]+(r+1);
+    phase='player';
+    render([r,c],flipped);
+    if(total(board)===64||(!moves(board,BLACK).length&&!moves(board,WHITE).length)){endGame();return;}
+    if(!moves(board,BLACK).length){
+      status(`AI plays ${note} — you have no moves, AI goes again`,'ai');
+      setTimeout(runAI,900);return;
+    }
+    status(`AI plays ${note} — your turn`,'ai');
+  },40);
+}
+
+function endGame(){
+  phase='over';
+  const b=count(board,BLACK),w=count(board,WHITE);
+  const result=b>w?'YOU WIN':w>b?'AI WINS':'DRAW';
+  const detail=b>w?'black wins':w>b?'white wins':'even game';
+  document.getElementById('ov-result').textContent=result;
+  document.getElementById('ov-detail').textContent=detail;
+  document.getElementById('ov-score').textContent=b+' — '+w;
+  document.getElementById('overlay').classList.add('show');
+  status('Game over','over');
+}
+
+// ═══════════════════════════════════
+//  CONTROLS
+// ═══════════════════════════════════
+function newGame(){
+  board=initBoard();history=[];lastAI=null;phase='player';
+  document.getElementById('btn-undo').disabled=true;
+  document.getElementById('overlay').classList.remove('show');
+  render();status('Your turn — you are black','player');
+}
+function undo(){
+  if(!history.length||phase!=='player')return;
+  board=history.pop();lastAI=null;
+  document.getElementById('btn-undo').disabled=!history.length;
+  render();status('Undone — your turn','player');
+}
+function toggleHints(){
+  showHints=!showHints;
+  document.getElementById('btn-hints').textContent=showHints?'Hints On':'Hints Off';
+  render();
+}
+function setDiff(d,btn){
+  depth=d;
+  document.querySelectorAll('.diff-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+}
+function status(msg,type){
+  document.getElementById('status-msg').textContent=msg;
+  const d=document.getElementById('dot');
+  d.className='';
+  if(type==='thinking')d.classList.add('thinking');
+  else if(type==='ai')d.classList.add('ai');
+  else if(type==='over')d.classList.add('over');
+}
+
+// ═══════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════
+window.addEventListener('DOMContentLoaded',()=>{
+  buildDOM();board=initBoard();render();
+  status('Your turn — you are black','player');
+});
+window.addEventListener('resize',()=>{buildDOM();render();});
+</script>
+</body>
+</html>
